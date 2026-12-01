@@ -10,7 +10,7 @@ console.log(req.body);
   if (!note || note.trim() === "") return res.status(400).json({ message: "note cannot be empty" });
 
   const sql = `
-    INSERT INTO calenderNotes 
+    INSERT INTO calendernotes 
     (projectPartnerId, salesPartnerId, territoryPartnerId, date, note,time)
     VALUES (?, ?, ?, ?, ?,?)
   `;
@@ -38,7 +38,11 @@ console.log(req.body);
 export const fetchNotes = (req, res) => {
   const { projectPartnerId, salesPartnerId, territoryPartnerId } = req.query;
 
-  let sql = `SELECT * FROM calenderNotes WHERE 1=1`;
+  if (!projectPartnerId && !salesPartnerId && !territoryPartnerId) {
+    return res.status(400).json({ message: "a partner id is required" });
+  }
+
+  let sql = `SELECT * FROM calendernotes WHERE 1=1`;
   const params = [];
 console.log(req.query);
 
@@ -75,8 +79,12 @@ export const fetchNotesByDate = (req, res) => {
 
   if (!date) return res.status(400).json({ message: "date is required" });
 
+  if (!projectPartnerId && !salesPartnerId && !territoryPartnerId) {
+    return res.status(400).json({ message: "a partner id is required" });
+  }
+
   let sql = `
-    SELECT * FROM calenderNotes 
+    SELECT * FROM calendernotes 
     WHERE date = ?
   `;
   const params = [date];
@@ -113,9 +121,13 @@ export const fetchNotesByMonth = (req, res) => {
   if (!month || !year)
     return res.status(400).json({ message: "month and year are required" });
 
+  if (!projectPartnerId && !salesPartnerId && !territoryPartnerId) {
+    return res.status(400).json({ message: "a partner id is required" });
+  }
+
   let sql = `
     SELECT *
-    FROM calenderNotes
+    FROM calendernotes
     WHERE MONTH(date) = ? AND YEAR(date) = ?
   `;
   const params = [month, year];
@@ -154,7 +166,7 @@ export const updateNote = (req, res) => {
   if (!date) return res.status(400).json({ message: "date is required" });
 
   const sql = `
-    UPDATE calenderNotes
+    UPDATE calendernotes
     SET note = ?, date = ?
     WHERE id = ?
   `;
@@ -177,7 +189,7 @@ export const deleteNote = (req, res) => {
 
   if (!id) return res.status(400).json({ message: "id is required" });
 
-  const sql = `DELETE FROM calenderNotes WHERE id = ?`;
+  const sql = `DELETE FROM calendernotes WHERE id = ?`;
 
   db.query(sql, [id], (err, result) => {
     if (err) {

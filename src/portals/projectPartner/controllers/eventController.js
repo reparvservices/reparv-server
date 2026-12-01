@@ -119,8 +119,12 @@ export const updateNote = (req, res) => {
     reminder,
     location,
     assignedTo,
+    assignedRole,
     attachment,
   } = req.body;
+
+  // The phone's edit form does not send these, so only change them when sent
+  const setAssignee = assignedTo !== undefined;
 
   const sql = `
     UPDATE schedule_notes SET
@@ -134,8 +138,9 @@ export const updateNote = (req, res) => {
       is_all_day  = ?,
       reminder    = ?,
       location    = ?,
-      assigned_to = ?,
-      attachment  = ?,
+      assigned_to   = IF(?, ?, assigned_to),
+      assigned_role = IF(?, ?, assigned_role),
+      attachment    = COALESCE(?, attachment),
       updated_at  = NOW()
     WHERE id = ?
   `;
@@ -151,7 +156,10 @@ export const updateNote = (req, res) => {
     isAllDay ? 1 : 0,
     reminder || null,
     location || null,
+    setAssignee,
     assignedTo || null,
+    setAssignee,
+    assignedRole || null,
     attachment || null,
     id,
   ];
