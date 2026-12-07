@@ -5,11 +5,17 @@ import db from "#db";
 // ─── GET ALL (by projectPartnerId) ──────────────────────────────
 export const getAllNotes = (req, res) => {
   const { projectPartnerId } = req.query;
+  const ownerId = req.projectPartnerUser.id;
 
   if (!projectPartnerId) {
     return res
       .status(400)
       .json({ success: false, message: "projectPartnerId is required" });
+  }
+  if (String(projectPartnerId) !== String(ownerId)) {
+    return res
+      .status(403)
+      .json({ success: false, message: "You can only access your own events." });
   }
 
   const sql = `
@@ -18,7 +24,7 @@ export const getAllNotes = (req, res) => {
     ORDER BY created_at DESC
   `;
 
-  db.query(sql, [projectPartnerId], (err, results) => {
+  db.query(sql, [ownerId], (err, results) => {
     if (err) {
       console.error("GET NOTES ERROR:", err);
       return res
@@ -51,10 +57,12 @@ export const addNote = (req, res) => {
     userId,
   } = req.body;
 
-  if (!projectPartnerId) {
+  // The owner always comes from the verified token, never from the body
+  const ownerId = req.projectPartnerUser.id;
+  if (projectPartnerId && String(projectPartnerId) !== String(ownerId)) {
     return res
-      .status(400)
-      .json({ success: false, message: "projectPartnerId is required" });
+      .status(403)
+      .json({ success: false, message: "You can only add events for yourself." });
   }
 
   console.log(req.body);
@@ -74,7 +82,7 @@ export const addNote = (req, res) => {
   const values = [
     scheduleId || 2, // schedule_id (same fallback as the web handler)
     scheduleType || "event", // schedule_type
-    note || null, // note
+    note ?? "", // note
     title || null, // title
     eventType || null, // event_type
     priority || null, // priority
@@ -87,8 +95,8 @@ export const addNote = (req, res) => {
     assignedTo || null, // assigned_to
     assignedRole || null, // assigned_role  ── added
     attachment || null, // attachment
-    projectPartnerId, // project_partner_id
-    userId || null, // user_id
+    ownerId, // project_partner_id
+    ownerId, // user_id
   ];
 
   db.query(sql, values, (err, result) => {
@@ -125,6 +133,8 @@ export const updateNote = (req, res) => {
 
   // The phone's edit form does not send these, so only change them when sent
   const setAssignee = assignedTo !== undefined;
+  // Only the owning partner may edit this row
+  const ownerId = req.projectPartnerUser.id;
 
   const sql = `
     UPDATE schedule_notes SET
@@ -142,11 +152,11 @@ export const updateNote = (req, res) => {
       assigned_role = IF(?, ?, assigned_role),
       attachment    = COALESCE(?, attachment),
       updated_at  = NOW()
-    WHERE id = ?
+    WHERE id = ? AND project_partner_id = ?
   `;
 
   const values = [
-    note || null,
+    note ?? "",
     title || null,
     eventType || null,
     priority || null,
@@ -162,6 +172,7 @@ export const updateNote = (req, res) => {
     assignedRole || null,
     attachment || null,
     id,
+    ownerId,
   ];
 
   db.query(sql, values, (err, result) => {
@@ -188,7 +199,11 @@ export const deleteNote = (req, res) => {
     return res.status(400).json({ success: false, message: "id is required" });
   }
 
-  db.query("DELETE FROM schedule_notes WHERE id = ?", [id], (err, result) => {
+  const ownerId = req.projectPartnerUser.id;
+  db.query(
+    "DELETE FROM schedule_notes WHERE id = ? AND project_partner_id = ?",
+    [id, ownerId],
+    (err, result) => {
     if (err) {
       console.error("DELETE NOTE ERROR:", err);
       return res.status(500).json({ success: false, message: "Delete failed" });

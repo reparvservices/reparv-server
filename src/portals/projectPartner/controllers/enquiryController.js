@@ -158,6 +158,7 @@ export const addEnquiry = async (req, res) => {
       INSERT INTO enquirers (
         projectbroker,
         projectpartner,
+        projectpartnerid,
         customer,
         contact,
         minbudget,
@@ -170,12 +171,13 @@ export const addEnquiry = async (req, res) => {
         source,
         updated_at,
         created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     insertData = [
       Id, // projectbroker
       Id, // projectpartner
+      Id, // projectpartnerid (same as the property branch)
       customer,
       contact,
       minbudget,

@@ -40,7 +40,7 @@ export const getById = (req, res) => {
     LEFT JOIN user_property_wishlist w
       ON w.property_id = p.propertyid
 
-    WHERE p.seoSlug = ?
+    WHERE p.seoSlug = ? AND p.approve <> 'Draft'
     GROUP BY p.propertyid;
   `;
 
@@ -81,7 +81,7 @@ export const getByIdu = (req, res) => {
         COUNT(CASE WHEN propertiesinfo.status = 'Booked' THEN 1 END) AS bookedCount
       FROM properties
       LEFT JOIN propertiesinfo ON properties.propertyid = propertiesinfo.propertyid
-      WHERE properties.seoSlug = ?
+      WHERE properties.seoSlug = ? AND properties.approve <> 'Draft'
       GROUP BY properties.propertyid;
   `;
 
@@ -114,7 +114,8 @@ export const getByIdu = (req, res) => {
 // **Fetch Single by ID**
 export const getImages = (req, res) => {
   const seoSlug = req.params.slug;
-  const sql = `SELECT * FROM properties WHERE seoSlug = ?`;
+  // Drafts are private to the partner until published
+  const sql = `SELECT * FROM properties WHERE seoSlug = ? AND approve <> 'Draft'`;
   db.query(sql, [seoSlug], (err, result) => {
     if (err) {
       console.error("Error fetching:", err);

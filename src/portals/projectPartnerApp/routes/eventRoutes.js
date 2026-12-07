@@ -1,4 +1,5 @@
 import express from "express";
+import { requireProjectPartner } from "../../../core/middleware/verifyToken.js";
 import {
   addNote,
   deleteNote,
@@ -7,6 +8,9 @@ import {
 } from "../controllers/EventController.js";
 
 const router = express.Router();
+
+// Every event route needs a logged-in project partner (Bearer or cookie)
+router.use(requireProjectPartner);
 
 // GET  /salesapp/schedule-notes/all?projectPartnerId=123
 router.get("/all", getAllNotes);

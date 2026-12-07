@@ -185,7 +185,7 @@ export const getById = (req, res) => {
     LEFT JOIN user_property_wishlist
       ON user_property_wishlist.property_id = properties.propertyid
 
-    WHERE properties.propertyid = ?
+    WHERE properties.propertyid = ? AND properties.approve <> 'Draft'
 
     GROUP BY properties.propertyid
   `;

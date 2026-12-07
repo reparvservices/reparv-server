@@ -413,6 +413,12 @@ export const addProperty = async (req, res) => {
   }
 };
 
+/** approve value of a property saved as a draft (web and mobile "Save draft") */
+const DRAFT_STATE = "Draft";
+
+/** The client asked to save as draft (JSON true or the string "true") */
+const wantsDraft = (body) => body?.saveAsDraft === true || body?.saveAsDraft === "true";
+
 export const v2AddProperty = async (req, res) => {
   if (isBuyListingType(req.body?.listingType)) {
     return res.status(400).json({ message: BUY_LISTING_REMOVED_MESSAGE });
@@ -448,24 +454,32 @@ export const v2AddProperty = async (req, res) => {
     propertyType,
   } = req.body;
 
-  if (!propertyCategory || !propertyName || !state || !city) {
+  // A draft keeps whatever the partner has filled so far. Only the name is required.
+  const saveAsDraft = wantsDraft(req.body);
+
+  if (!propertyName || (!saveAsDraft && (!propertyCategory || !state || !city))) {
     return res.status(400).json({
-      message: "Property name, category, city, and state are required",
+      message: saveAsDraft
+        ? "Property name is required to save a draft"
+        : "Property name, category, city, and state are required",
     });
   }
 
-  const validationError = listingValidationError({
-    contact,
-    pincode,
-    address,
-    latitude,
-    longitude,
-    frontView: req.body.frontView,
-    offerPrice: totalOfferPrice,
-    area: builtUpArea || carpetArea,
-  });
-  if (validationError) {
-    return res.status(400).json({ message: validationError });
+  // Full checks only when publishing; a draft can be saved with partial data
+  if (!saveAsDraft) {
+    const validationError = listingValidationError({
+      contact,
+      pincode,
+      address,
+      latitude,
+      longitude,
+      frontView: req.body.frontView,
+      offerPrice: totalOfferPrice,
+      area: builtUpArea || carpetArea,
+    });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
+    }
   }
 
   const listing = resolveListingFields({
@@ -492,16 +506,20 @@ export const v2AddProperty = async (req, res) => {
       return res.status(409).json({ message: "Property name already exists!" });
     }
 
-    // 2. City lookup BEFORE insert (mandatory — propertyCityId cannot be generated without it)
-    const [cityResult] = await db
-      .promise()
-      .query("SELECT cityNACL FROM cities WHERE city = ? LIMIT 1", [city]);
-
-    if (!cityResult.length) {
-      return res.status(404).json({ message: "City not found in database" });
+    // 2. City lookup BEFORE insert. A draft may have no city yet; its propertyCityId is set on publish.
+    let cityNACL = null;
+    if (city) {
+      const [cityResult] = await db
+        .promise()
+        .query("SELECT cityNACL FROM cities WHERE city = ? LIMIT 1", [city]);
+      if (cityResult.length) {
+        cityNACL = cityResult[0].cityNACL;
+      } else if (!saveAsDraft) {
+        return res.status(404).json({ message: "City not found in database" });
+      }
+    } else if (!saveAsDraft) {
+      return res.status(400).json({ message: "City is required" });
     }
-
-    const cityNACL = cityResult[0].cityNACL;
 
     // 3. Insert + propertyCityId update inside a transaction
     const conn = await db.promise().getConnection();
@@ -528,6 +546,8 @@ export const v2AddProperty = async (req, res) => {
       collected.columns.forEach((column, i) => {
         row[column] = collected.values[i];
       });
+      // Drafts are hidden from the website and from admin review until published
+      if (saveAsDraft) row.approve = DRAFT_STATE;
 
       const columns = Object.keys(row);
       const [insertResult] = await conn.query(
@@ -540,24 +560,27 @@ export const v2AddProperty = async (req, res) => {
       if (!newPropertyId)
         throw new Error("Insert did not return a valid insertId");
 
-      const propertyCityId = `${cityNACL}-${newPropertyId}`;
+      let propertyCityId = null;
+      if (cityNACL) {
+        propertyCityId = `${cityNACL}-${newPropertyId}`;
+        const [updateResult] = await conn.query(
+          "UPDATE properties SET propertyCityId = ? WHERE propertyid = ?",
+          [propertyCityId, newPropertyId],
+        );
 
-      const [updateResult] = await conn.query(
-        "UPDATE properties SET propertyCityId = ? WHERE propertyid = ?",
-        [propertyCityId, newPropertyId],
-      );
-
-      if (updateResult.affectedRows === 0) {
-        throw new Error("Failed to store propertyCityId — no rows updated");
+        if (updateResult.affectedRows === 0) {
+          throw new Error("Failed to store propertyCityId — no rows updated");
+        }
       }
 
       await conn.commit();
       conn.release();
 
       return res.status(201).json({
-        message: "Property added successfully",
+        message: saveAsDraft ? "Draft saved" : "Property added successfully",
         id: newPropertyId,
         propertyCityId,
+        draft: saveAsDraft,
       });
     } catch (txError) {
       await conn.rollback();
@@ -925,11 +948,6 @@ export const v2Update = async (req, res) => {
     developedAmenities = [],
   } = req.body;
 
-  // Validation (keep minimal required)
-  if (!propertyCategory || !propertyName || !address || !state || !city) {
-    return res.status(400).json({ message: "Required fields missing" });
-  }
-
   const videoLinkUpdates = pickPropertyVideoLinkUpdates(req.body);
   if (videoLinkUpdates.error) {
     return res.status(400).json({ message: videoLinkUpdates.error });
@@ -965,6 +983,41 @@ export const v2Update = async (req, res) => {
         return res.status(404).json({ message: "Property not found" });
 
       const existing = result[0];
+
+      // Drafts: saved with partial data. Saving a draft again keeps it a draft;
+      // a normal save of a draft publishes it, so the full checks apply then.
+      const existingIsDraft = existing.approve === DRAFT_STATE;
+      const keepAsDraft = wantsDraft(req.body);
+      if (keepAsDraft && !existingIsDraft) {
+        return res.status(409).json({
+          message: "Only a draft can be saved as a draft. Publish the property instead.",
+        });
+      }
+      const requiredMissing = keepAsDraft
+        ? !propertyName
+        : !propertyCategory || !propertyName || !address || !state || !city;
+      if (requiredMissing) {
+        return res.status(400).json({
+          message: keepAsDraft
+            ? "Property name is required to save a draft"
+            : "Required fields missing",
+        });
+      }
+      if (existingIsDraft && !keepAsDraft) {
+        const validationError = listingValidationError({
+          contact,
+          pincode,
+          address,
+          latitude,
+          longitude,
+          frontView,
+          offerPrice: totalOfferPrice,
+          area: builtUpArea || carpetArea,
+        });
+        if (validationError) {
+          return res.status(400).json({ message: validationError });
+        }
+      }
 
       // A rename must stay unique, same as when adding
       if (propertyName !== existing.propertyName) {
@@ -1017,6 +1070,19 @@ export const v2Update = async (req, res) => {
         collected.columns.forEach((column, i) => {
           changes[column] = collected.values[i];
         });
+        // Publishing a draft sends it for review; a draft saved again stays a draft
+        if (existingIsDraft && !keepAsDraft) changes.approve = "Not Approved";
+        // A draft saved before its city was known gets its propertyCityId once the city is set
+        if (existingIsDraft && city && !existing.propertyCityId) {
+          const [cityRows] = await db
+            .promise()
+            .query("SELECT cityNACL FROM cities WHERE city = ? LIMIT 1", [city]);
+          if (cityRows.length) {
+            changes.propertyCityId = `${cityRows[0].cityNACL}-${Id}`;
+          } else if (!keepAsDraft) {
+            return res.status(404).json({ message: "City not found in database" });
+          }
+        }
         const updateColumns = Object.keys(changes);
         const updateSQL = `UPDATE properties SET ${updateColumns.map((c) => `${c} = ?`).join(", ")} WHERE propertyid = ?`;
         const values = [...updateColumns.map((c) => changes[c]), Id];
@@ -1030,7 +1096,8 @@ export const v2Update = async (req, res) => {
           }
 
           res.status(200).json({
-            message: "Property updated successfully",
+            message: keepAsDraft ? "Draft saved" : "Property updated successfully",
+            draft: keepAsDraft,
           });
         });
       } catch (error) {

@@ -21,7 +21,9 @@ const saltRounds = 10;
 
 export const getAll = async (req, res) => {
   try {
-    const sql = "SELECT * FROM projectpartner";
+    // Public listing: only the fields the website logo carousel uses
+    const sql =
+      "SELECT id, fullname, businessLogo FROM projectpartner WHERE businessLogo IS NOT NULL";
     db.query(sql, (err, result) => {
       if (err) {
         console.error("Error fetching:", err);
@@ -38,16 +40,28 @@ export const getAll = async (req, res) => {
 };
 
 export const resetPassword = async (req, res) => {
-  const { email, newPassword } = req.body;
+  // Only the logged-in partner can change its own password
+  const ownerId = req.projectPartnerUser.id;
+  const { newPassword } = req.body;
+  if (!newPassword) {
+    return res
+      .status(400)
+      .json({ success: false, message: "newPassword is required" });
+  }
 
   try {
     //Securely hash the new password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     //  Update password in your salesperson  table
-    const query = `UPDATE projectpartner SET password = ? WHERE email = ?`;
-    db.query(query, [hashedPassword, email], (err, result) => {
-      if (err) throw err;
+    const query = `UPDATE projectpartner SET password = ? WHERE id = ?`;
+    db.query(query, [hashedPassword, ownerId], (err, result) => {
+      if (err) {
+        console.error("Password update error:", err);
+        return res
+          .status(500)
+          .json({ success: false, message: "Something went wrong." });
+      }
 
       return res.json({
         success: true,
