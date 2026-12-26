@@ -3,7 +3,7 @@ import moment from "moment-timezone";
 import { deleteFromS3, uploadToS3 } from "#utils/imageUpload.js";
 import { convertSingleImageToWebp } from "#utils/convertSingleImageToWebp.js";
 import jwt from "jsonwebtoken";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 export const getProfile = (req, res) => {
   const Id = req.guestUser?.id;
@@ -210,7 +210,7 @@ export const sendContactChangeOtp = async (req, res) => {
       attempts: 0,
     });
 
-    await sendOtpSMS(contact, otp);
+    await sendLoginCode(contact, otp);
 
     return res.json({ success: true, message: "OTP sent to your new number" });
   } catch (err) {

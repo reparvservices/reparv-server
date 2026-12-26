@@ -7,7 +7,7 @@ import { OAuth2Client } from "google-auth-library";
 import e from "express";
 import { deleteFromS3, uploadToS3 } from "#utils/imageUpload.js";
 
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 import { convertSingleImageToWebp } from "#utils/convertSingleImageToWebp.js";
 const client = new OAuth2Client(process.env.MOBILE_GOOGLE_LOGIN_CLIENT_ID);
@@ -101,9 +101,8 @@ export const add = (req, res) => {
               });
             }
 
-            sendOtpSMS(contact, otp)
+            sendLoginCode(contact, otp)
               .then(() => {
-                console.log("OTP for", contact, "is", otp);
                 return res.status(200).json({
                   success: true,
                   message: "OTP sent successfully",
@@ -151,9 +150,8 @@ export const add = (req, res) => {
             });
           }
 
-          sendOtpSMS(contact, otp)
+          sendLoginCode(contact, otp)
             .then(() => {
-              console.log("OTP for", contact, "is", otp);
               return res.status(201).json({
                 success: true,
                 message: "Guest signup successful, OTP sent",
@@ -299,7 +297,11 @@ export const resendOtp = async (req, res) => {
           });
         }
 
-        await sendOtpSMS({ phone: contact, otp });
+        try {
+          await sendLoginCode(contact, otp);
+        } catch {
+          return res.status(502).json({ success: false, message: "Could not resend OTP" });
+        }
 
         return res.status(200).json({
           success: true,

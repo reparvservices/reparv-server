@@ -1,8 +1,11 @@
+import { writePartnerIdentity } from "../../projectPartner/services/identityWrite.js";
+import { partnerLookup, identityConflict, partnerMobile } from "../../projectPartner/services/partnerIdentity.js";
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import bcrypt from "bcryptjs";
 import { uploadToS3 } from "#utils/imageUpload.js";
 import sendEmail from "#utils/nodeMailer.js";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 import moment from "moment";
 import jwt from "jsonwebtoken";
 import { markPartnerJoinLeadRegistered } from "../../frontend/services/partnerJoinLead.service.js";
@@ -29,7 +32,10 @@ export const add = async (req, res) => {
       return res.status(400).json({ message: "Required fields missing" });
     }
 
-    email = email?.toLowerCase();
+    email = String(email).trim().toLowerCase();
+    contact = partnerMobile(contact);
+    if (!contact || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return res.status(400).json({ message: "Enter a valid email and mobile number." });
     if (!username || username.trim() === "") username = null;
 
     /* ---------------- Referral Code ---------------- */
@@ -76,7 +82,7 @@ export const add = async (req, res) => {
     /* ---------------- Duplicate Check ---------------- */
 
     const checkSql =
-      "SELECT * FROM projectpartner WHERE contact=? OR email=? OR username=?";
+      "SELECT * FROM projectpartner WHERE contact=? OR LOWER(TRIM(email))=? OR username=?";
 
     db.query(checkSql, [contact, email, username], async (checkErr, rows) => {
       if (checkErr) {
@@ -87,16 +93,7 @@ export const add = async (req, res) => {
       }
 
       if (rows.length > 0) {
-        const dup = rows[0];
-
-        if (dup.contact === contact)
-          return res.status(409).json({ message: "Contact already exists" });
-
-        if (dup.email === email)
-          return res.status(409).json({ message: "Email already exists" });
-
-        if (dup.username === username)
-          return res.status(409).json({ message: "Username already exists" });
+        return res.status(409).json({ message: "Mobile number, email or username already registered." });
       }
 
       /* ---------------- Referral ---------------- */
@@ -123,7 +120,8 @@ export const add = async (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
-      db.query(
+      writePartnerIdentity(
+        { email, contact },
         insertSql,
         [
           fullname,
@@ -145,6 +143,8 @@ export const add = async (req, res) => {
           currentdate,
         ],
         async (insertErr, result) => {
+          if (insertErr?.code === "ER_DUP_ENTRY")
+            return res.status(409).json({ message: "Email or mobile number already registered." });
           if (insertErr) {
             return res.status(500).json({
               message: "Insert error",
@@ -184,6 +184,7 @@ export const add = async (req, res) => {
             console.error("[register] markPartnerJoinLeadRegistered:", err.message);
           });
 
+          void notifyPartnerRegistered("project", result.insertId);
           return res.status(201).json({
             message: "Project Partner Added Successfully",
             id: result.insertId,
@@ -206,9 +207,7 @@ const generateOtp = () => {
 // ===============================
 
 export const sendProjectPartnerOtp = async (req, res) => {
-  const { mobile } = req.body;
-
-  console.log("Mobile:", mobile);
+  const mobile = partnerMobile(req.body.mobile);
 
   if (!mobile) {
     return res.status(400).json({
@@ -217,7 +216,7 @@ export const sendProjectPartnerOtp = async (req, res) => {
     });
   }
 
-  const checkQuery = "SELECT * FROM projectpartner WHERE contact = ?";
+  const checkQuery = `${partnerLookup} WHERE p.contact = ? LIMIT 2`;
 
   db.query(checkQuery, [mobile], (err, result) => {
     if (err) {
@@ -225,6 +224,8 @@ export const sendProjectPartnerOtp = async (req, res) => {
       return res.status(500).json({ message: "Database error" });
     }
 
+    if (result.length > 1 || result[0]?.shared_identity)
+      return res.status(409).json({ success: false, message: identityConflict });
     if (result.length === 0) {
       return res.status(404).json({
         success: false,
@@ -234,10 +235,10 @@ export const sendProjectPartnerOtp = async (req, res) => {
 
     const otp = generateOtp(); // no await needed
 
-    const updateQuery = "UPDATE projectpartner SET otp = ? WHERE contact = ?";
+    const updateQuery = "UPDATE projectpartner SET otp = ? WHERE id = ? AND contact = ?";
 
-    db.query(updateQuery, [otp, mobile], async (err) => {
-      if (err) {
+    db.query(updateQuery, [otp, result[0].id, mobile], async (err, update) => {
+      if (err || !update.affectedRows) {
         console.log("OTP Store Error:", err);
         return res.status(500).json({
           success: false,
@@ -246,14 +247,14 @@ export const sendProjectPartnerOtp = async (req, res) => {
       }
 
       try {
-        // 🔥 SEND OTP SMS
-        const smsResponse = await sendOtpSMS(mobile, otp);
+        // 🔥 SEND OTP
+        const delivery = await sendLoginCode(mobile, otp);
 
-        if (!smsResponse.success) {
+        if (!delivery.success) {
           return res.status(500).json({
             success: false,
-            message: "OTP generated but SMS failed",
-            error: smsResponse.error,
+            message: "OTP delivery failed",
+            error: delivery.error,
           });
         }
 
@@ -278,15 +279,16 @@ export const sendProjectPartnerOtp = async (req, res) => {
 // ===============================
 
 export const verifyProjectPartnerOtp = (req, res) => {
-  const { mobile, otp } = req.body;
+  const mobile = partnerMobile(req.body.mobile);
+  const { otp } = req.body;
 
-  if (!mobile || !otp) {
+  if (!mobile || !/^\d{6}$/.test(String(otp)) || !["number","string"].includes(typeof otp)) {
     return res
       .status(400)
       .json({ success: false, message: "Mobile and OTP required" });
   }
 
-  const query = "SELECT * FROM projectpartner WHERE contact = ? AND otp = ?";
+  const query = `${partnerLookup} WHERE p.contact = ? AND p.otp = ? LIMIT 2`;
 
   db.query(query, [mobile, otp], (err, result) => {
     if (err) {
@@ -295,6 +297,8 @@ export const verifyProjectPartnerOtp = (req, res) => {
         .json({ success: false, message: "Database error" });
     }
 
+    if (result.length > 1 || result[0]?.shared_identity)
+      return res.status(409).json({ success: false, message: identityConflict });
     if (result.length === 0) {
       return res.status(400).json({ success: false, message: "Invalid OTP" });
     }
@@ -302,10 +306,11 @@ export const verifyProjectPartnerOtp = (req, res) => {
     const user = result[0];
 
     const clearOtpQuery =
-      "UPDATE projectpartner SET otp = NULL WHERE contact = ?";
+      "UPDATE projectpartner SET otp = NULL WHERE id = ? AND contact = ? AND otp = ?";
 
-    db.query(clearOtpQuery, [mobile], (err) => {
-      if (err) console.log(err);
+    db.query(clearOtpQuery, [user.id, mobile, otp], (err, update) => {
+      if (err || !update.affectedRows)
+        return res.status(401).json({ success: false, message: "Please request a new code." });
 
       //  Generate real JWT — same payload as login route
       const token = jwt.sign(

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS projectpartner_google (
+  google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  partner_id INT NOT NULL UNIQUE,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (partner_id) REFERENCES projectpartner(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

@@ -1,3 +1,6 @@
+import { writePartnerIdentity } from "../../projectPartner/services/identityWrite.js";
+import { partnerMobile } from "../../projectPartner/services/partnerIdentity.js";
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import moment from "moment-timezone";
 import bcrypt from "bcryptjs";
@@ -342,10 +345,10 @@ export const getById = async (req, res) => {
 export const add = async (req, res) => {
   let currentdate = moment().format("YYYY-MM-DD HH:mm:ss");
 
+  const contact = partnerMobile(req.body.contact);
+  const email = String(req.body.email || "").trim().toLowerCase();
   let {
     fullname,
-    contact,
-    email,
     username,
     intrest,
     refrence,
@@ -368,7 +371,6 @@ export const add = async (req, res) => {
     return res.status(400).json({ message: "All fields are required!" });
   }
 
-  email = email?.toLowerCase();
   if (!username || username.trim() === "") username = null;
 
   // Referral code generator
@@ -418,7 +420,7 @@ export const add = async (req, res) => {
 
     //  Check duplicates
     const checkSql =
-      "SELECT * FROM projectpartner WHERE contact = ? OR email = ? OR username = ?";
+      "SELECT * FROM projectpartner WHERE contact = ? OR LOWER(TRIM(email)) = ? OR username = ?";
     db.query(checkSql, [contact, email, username], async (checkErr, rows) => {
       if (checkErr)
         return res.status(500).json({
@@ -470,7 +472,8 @@ export const add = async (req, res) => {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
 
-        db.query(
+        writePartnerIdentity(
+          { email, contact },
           insertSql,
           [
             fullname,
@@ -501,6 +504,8 @@ export const add = async (req, res) => {
             currentdate,
           ],
           (insertErr, insertResult) => {
+            if (insertErr?.code === "ER_DUP_ENTRY")
+              return res.status(409).json({ message: "Email or mobile number already registered." });
             if (insertErr)
               return res.status(500).json({
                 message: "Database error during insert",
@@ -555,6 +560,7 @@ export const add = async (req, res) => {
                   }
                 }
 
+                void notifyPartnerRegistered("project", insertResult.insertId);
                 return res.status(201).json({
                   message: password
                     ? "Project Partner added & login assigned"
@@ -580,10 +586,10 @@ export const edit = async (req, res) => {
   }
 
   const currentdate = moment().format("YYYY-MM-DD HH:mm:ss");
+  const contact = partnerMobile(req.body.contact);
+  const email = String(req.body.email || "").trim().toLowerCase();
   const {
     fullname,
-    contact,
-    email,
     intrest,
     address,
     state,
@@ -604,6 +610,15 @@ export const edit = async (req, res) => {
   }
 
   try {
+    const conflict = await new Promise((resolve, reject) =>
+      db.query(
+        "SELECT id FROM projectpartner WHERE id <> ? AND (contact = ? OR LOWER(TRIM(email)) = ?) LIMIT 1",
+        [partnerid, contact, email],
+        (err, rows) => err ? reject(err) : resolve(rows.length > 0),
+      ),
+    );
+    if (conflict) return res.status(409).json({ message: "Email or mobile number already registered." });
+
     // 1 Fetch old images from DB
     const rows = await new Promise((resolve, reject) =>
       db.query(
@@ -717,13 +732,14 @@ export const edit = async (req, res) => {
     updateValues.push(partnerid);
 
     await new Promise((resolve, reject) =>
-      db.query(updateSql, updateValues, (err) =>
+      writePartnerIdentity({ email, contact, id: partnerid }, updateSql, updateValues, (err) =>
         err ? reject(err) : resolve(),
       ),
     );
 
     res.status(200).json({ message: "Project Partner updated successfully" });
   } catch (err) {
+    if (err.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email or mobile number already registered." });
     console.error("Error updating Project Partner:", err);
     res.status(500).json({ message: "Server error", error: err });
   }

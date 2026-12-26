@@ -1,0 +1,156 @@
+{
+  "version": "7.1",
+  "screens": [
+    {
+      "id": "LIST_PROPERTY",
+      "title": "List your property",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "property",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "deal",
+                "label": "List for",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "Sell",
+                    "title": "Sell"
+                  },
+                  {
+                    "id": "Rent",
+                    "title": "Rent"
+                  }
+                ]
+              },
+              {
+                "type": "Dropdown",
+                "name": "type",
+                "label": "Property type",
+                "required": true,
+                "data-source": [
+                  {
+                    "id": "Apartment",
+                    "title": "Apartment"
+                  },
+                  {
+                    "id": "House",
+                    "title": "House"
+                  },
+                  {
+                    "id": "Plot",
+                    "title": "Plot"
+                  },
+                  {
+                    "id": "Shop",
+                    "title": "Shop"
+                  },
+                  {
+                    "id": "Office",
+                    "title": "Office"
+                  },
+                  {
+                    "id": "Warehouse",
+                    "title": "Warehouse"
+                  }
+                ]
+              },
+              {
+                "type": "TextInput",
+                "name": "city",
+                "label": "City",
+                "input-type": "text",
+                "required": true,
+                "max-chars": 30
+              },
+              {
+                "type": "TextArea",
+                "name": "address",
+                "label": "Full property address",
+                "required": true,
+                "helper-text": "Add any address details, such as a flat number, building, locality or landmark.",
+                "max-length": 120
+              },
+              {
+                "type": "TextInput",
+                "name": "pincode",
+                "label": "Property PIN code",
+                "input-type": "number",
+                "required": true,
+                "helper-text": "Enter the 6-digit PIN code, e.g. 411052.",
+                "pattern": "^[1-9][0-9]{5}$",
+                "min-chars": 6,
+                "max-chars": 6
+              },
+              {
+                "type": "TextInput",
+                "name": "price",
+                "label": "Price in rupees",
+                "input-type": "number",
+                "required": true,
+                "max-chars": 12
+              },
+              {
+                "type": "TextCaption",
+                "text": "For rent, enter the monthly amount. For sale, enter the full price."
+              },
+              {
+                "type": "TextArea",
+                "name": "features",
+                "label": "Features (optional)",
+                "helper-text": "For example, 2 BHK, 950 sq ft, furnished, parking",
+                "required": false,
+                "max-length": 160
+              },
+              {
+                "type": "PhotoPicker",
+                "name": "photos",
+                "label": "Photos (optional)",
+                "photo-source": "camera_gallery",
+                "min-uploaded-photos": 0,
+                "max-uploaded-photos": 5,
+                "max-file-size-kb": 5000
+              },
+              {
+                "type": "TextInput",
+                "name": "email",
+                "label": "Email for partner access",
+                "input-type": "email",
+                "required": true,
+                "max-chars": 100
+              },
+              {
+                "type": "TextCaption",
+                "text": "You can skip photos and features and add them later. Review in chat before saving a private draft. We’ll email your partner access link."
+              },
+              {
+                "type": "Footer",
+                "label": "Review in chat",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "deal": "${form.deal}",
+                    "type": "${form.type}",
+                    "city": "${form.city}",
+                    "address": "${form.address}",
+                    "pincode": "${form.pincode}",
+                    "price": "${form.price}",
+                    "features": "${form.features}",
+                    "photos": "${form.photos}",
+                    "email": "${form.email}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -106,6 +106,7 @@ dist
 .fusebox/
 
 # DynamoDB Local files
+.local-trials/
 .dynamodb/
 
 # TernJS port file

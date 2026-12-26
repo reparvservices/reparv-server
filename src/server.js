@@ -3,6 +3,7 @@ import "dotenv/config";
 // Must load before any module that creates a DB, mail, HTTP or Razorpay client.
 import "./core/utils/localSafetyGuards.js";
 import app from "./app.js";
+import { drain } from "./ai/whatsappWorker.js";
 
 const PORT = process.env.PORT || 3000;
 
@@ -12,6 +13,11 @@ if (process.env.DISABLE_CRON === "true") {
   console.warn("[local-guard] DISABLE_CRON on: scheduled jobs are not started.");
 } else {
   await import("./core/utils/cron.js");
+}
+
+// This queue is separate from marketing and subscription cron jobs.
+if (process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.READ_ONLY_DB !== "true") {
+  setInterval(drain, 3000).unref();
 }
 
 const server = http.createServer(app);

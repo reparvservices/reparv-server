@@ -3,7 +3,7 @@ import moment from "moment-timezone";
 import { sanitize } from "#utils/sanitize.js";
 import { uploadToS3 } from "#utils/imageUpload.js";
 import { convertSingleImageToWebp } from "#utils/convertSingleImageToWebp.js";
-import { sendKinexWhatsapp } from "../../../core/utils/kinexWhatsapp.js";
+import { notifyEnquiryAssignment } from "#utils/whatsappAdminChat.js";
 
 // * Fetch All Enquiries
 export const getAll = (req, res) => {
@@ -168,6 +168,10 @@ export const getAll = (req, res) => {
         AND enquirers.status != 'Token'
       ORDER BY enquirers.enquirersid DESC
     `;
+  }
+
+  else if (enquirySource === "WhatsApp") {
+    sql = "SELECT * FROM enquirers WHERE source='WhatsApp' AND status != 'Token' ORDER BY enquirersid DESC";
   }
 
   // 6. AI AGENT ENQUIRIES (from Real Estate AI Advisor)
@@ -593,23 +597,7 @@ export const assignEnquiry = async (req, res) => {
               .json({ message: "Database error", error: err });
           }
 
-          // WhatsApp message logic
-          const msg = `🌟 *REPARV* - New Enquiry Alert 🌟
-
-        Hello ${salesperson},
-
-        You have been assigned a new enquiry.
-
-        Please check the details and take quick action.
-
-        📱 Open the *REPARV Sales Partner App* or  
-        🖥️ Visit: https://sales.reparv.in/
-
-        Thank you,  
-        Team REPARV`;
-
-          // Alert never blocks the assignment (key: KINEX_WAPI_KEY in .env)
-          await sendKinexWhatsapp(salespersoncontact, msg);
+          await notifyEnquiryAssignment(salespersoncontact, salesperson);
 
           return res.status(200).json({
             message: `Enquiry assigned successfully to ${salesperson}`,

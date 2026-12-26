@@ -1,3 +1,4 @@
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import moment from "moment-timezone";
 import bcrypt from "bcryptjs";
@@ -604,6 +605,7 @@ export const add = async (req, res) => {
                 );
               }
 
+              void notifyPartnerRegistered("territory", partnerId);
               return res.status(201).json({
                 message: password
                   ? "Territory Partner added & login assigned"

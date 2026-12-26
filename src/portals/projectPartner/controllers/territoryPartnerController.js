@@ -1,3 +1,4 @@
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import moment from "moment-timezone";
 import fs from "fs";
@@ -222,6 +223,7 @@ export const add = async (req, res) => {
                       error: followupErr,
                     });
 
+                  void notifyPartnerRegistered("territory", insertResult.insertId);
                   return res.status(201).json({
                     message: "Territory Partner added successfully",
                     Id: insertResult.insertId,

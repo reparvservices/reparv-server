@@ -1,7 +1,8 @@
+import { partnerLookup, identityConflict } from "../services/partnerIdentity.js";
+import { issuePartnerSession } from "../services/partnerSession.js";
 import express from "express";
 import { loginRateLimit } from "../../../core/middleware/loginRateLimit.js";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import db from "#db";
 import sendForgotPasswordMail from "#utils/sendForgotPasswordMail.js";
 
@@ -12,7 +13,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
   try {
     const { emailOrUsername, password } = req.body;
 
-    if (!emailOrUsername || !password) {
+    if (typeof emailOrUsername !== "string" || !emailOrUsername.trim() || !password) {
       return res.status(400).json({ message: "All fields are required" });
     }
 
@@ -23,16 +24,17 @@ router.post("/login", loginRateLimit, async (req, res) => {
     // Query for both email and username
     const user = await new Promise((resolve, reject) => {
       db.query(
-        `SELECT * FROM projectpartner 
-         WHERE (username = ? OR email = ?) 
-         AND loginstatus = 'Active'`,
-        [emailOrUsername, emailOrUsername], // Check both email & username
+        `${partnerLookup} WHERE p.username = ? OR LOWER(TRIM(p.email)) = ? LIMIT 2`,
+        [emailOrUsername.trim(), emailOrUsername.trim().toLowerCase()],
         (err, results) => {
           if (err) {
             console.error("Database Error:", err);
             return reject(new Error("Database error"));
           }
-          if (results.length === 0) {
+          if (results.length > 1 || results[0]?.shared_identity) {
+            return reject({ status: 409, message: identityConflict });
+          }
+          if (!results.length || results[0].loginstatus !== "Active") {
             return reject({ status: 401, message: "Invalid Email | Username" });
           }
           resolve(results[0]);
@@ -46,44 +48,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
       return res.status(401).json({ message: "Wrong Password try again" });
     }
 
-    // Generate JWT Token
-    const token = jwt.sign({ id: user.id, username: user.username, contact: user.contact, email: user.email, adharId: user.adharno, freeProjectPartner: user.freeProjectPartner }, process.env.JWT_SECRET, {
-      expiresIn: "10d",
-    });
-
-    // Ensure session middleware is active
-    if (!req.session) {
-      return res.status(500).json({ message: "Session middleware is not configured properly." });
-    }
-
-    req.session.user = {
-      id: user.id,
-      username: user.username,
-      userImage: user.userimage,
-      email: user.email,
-      name: user.fullname,
-      contact: user.contact,
-      adharId: user.adharno,
-      freeProjectPartner: user.freeProjectPartner,
-      role: "Project Partner",
-    };
-
-    // Set Secure Cookie in Production
-    const cookieOptions = {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      maxAge: 10 * 24 * 60 * 60 * 1000,
-    };
-
-    res.cookie("projectPartnerToken", token, cookieOptions);
-
-    return res.json({
-      message: "Login successful",
-      token,
-      user: req.session.user,
-    });
-
+    return issuePartnerSession(req, res, user);
   } catch (error) {
     console.error("Login Error:", error);
     return res.status(error.status || 500).json({ message: error.message || "Internal server error" });
@@ -123,7 +88,7 @@ router.post("/logout", (req, res) => {
 // Get Password
 router.post("/login/forgot-password", loginRateLimit, async (req, res) => {
   try {
-    const { email } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     // Email required
     if (!email) {
@@ -139,7 +104,7 @@ router.post("/login/forgot-password", loginRateLimit, async (req, res) => {
     // Fetch user
     const user = await new Promise((resolve, reject) => {
       db.query(
-        "SELECT * FROM projectpartner WHERE email = ?",
+        `${partnerLookup} WHERE LOWER(TRIM(p.email)) = ? LIMIT 2`,
         [email],
         (err, results) => {
           if (err) {
@@ -149,6 +114,8 @@ router.post("/login/forgot-password", loginRateLimit, async (req, res) => {
               message: err.message,
               code: err.code,
             });
+          } else if (results.length > 1 || results[0]?.shared_identity) {
+            reject({ status: 409, message: identityConflict });
           } else if (results.length === 0) {
             reject({
               status: 404,
@@ -180,10 +147,10 @@ router.post("/login/forgot-password", loginRateLimit, async (req, res) => {
     // Update password in DB (awaited)
     await new Promise((resolve, reject) => {
       db.query(
-        "UPDATE projectpartner SET password = ? WHERE email = ?",
-        [hashedPassword, email],
+        "UPDATE projectpartner SET password = ? WHERE id = ? AND LOWER(TRIM(email)) = ?",
+        [hashedPassword, user.id, email],
         (err, result) => {
-          if (err) {
+          if (err || !result.affectedRows) {
             reject({ status: 500, message: "Password update failed" });
           } else {
             resolve(result);

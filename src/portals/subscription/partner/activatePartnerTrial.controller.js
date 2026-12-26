@@ -32,7 +32,9 @@ export const buildActivatePartnerTrialHandler = (role) => async (req, res) => {
     console.error("activatePartnerTrial:", error);
     return res.status(error?.statusCode || 500).json({
       success: false,
-      message: error?.message || "Failed to activate trial",
+      message: error?.statusCode === 400 || error?.statusCode === 404
+        ? error.message
+        : "Could not activate the trial. Please contact support if this continues.",
     });
   }
 };

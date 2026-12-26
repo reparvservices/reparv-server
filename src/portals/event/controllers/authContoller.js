@@ -1,6 +1,5 @@
 import db from "#db";
-import { eventOtpSend } from "#utils/eventOtpSend.js";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 const generateOtp = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -62,13 +61,12 @@ export const sendUserOtp = async (req, res) => {
       }
 
       try {
-        const smsResponse = await sendOtpSMS(mobile, otp);
-        console.log("SMS Response:", smsResponse);
+        const delivery = await sendLoginCode(mobile, otp);
 
-        if (!smsResponse) {
+        if (!delivery) {
           return res.status(500).json({
             success: false,
-            message: "OTP generated but SMS failed",
+            message: "OTP delivery failed",
           });
         }
 

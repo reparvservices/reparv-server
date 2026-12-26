@@ -2,7 +2,7 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import db from "#db";
 import moment from "moment-timezone";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 const router = express.Router();
 
@@ -15,7 +15,7 @@ const generateOtp = () =>
   Math.floor(100000 + Math.random() * 900000).toString();
 
 /* ======================================================
-   SEND OTP (SMS)
+   SEND OTP
 ====================================================== */
 router.post("/send-otp", async (req, res) => {
   try {
@@ -32,7 +32,7 @@ router.post("/send-otp", async (req, res) => {
       expiresAt: Date.now() + 5 * 60 * 1000, // 5 minutes
     });
 
-    await sendOtpSMS(contact, otp);
+    await sendLoginCode(contact, otp);
 
     return res.json({
       success: true,

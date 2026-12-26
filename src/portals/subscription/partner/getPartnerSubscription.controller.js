@@ -5,6 +5,7 @@ import {
   pickCurrentSubscription,
 } from "../utils/subscriptionAccess.js";
 import { hasPartnerConsumedTrial } from "../utils/partnerTrialConsumed.js";
+import { withLocalTrial } from "../utils/localTrials.js";
 import { getPlanFeatureNames, isAllFeaturePlan } from "../utils/partnerFeatures.js";
 
 const formatStatus = (s) =>
@@ -35,6 +36,7 @@ export const buildPartnerSubscriptionHandler =
 
       let trialUsed = false;
       try {
+        rows = withLocalTrial(rows, userId, role);
         trialUsed = await hasPartnerConsumedTrial(userId, role);
       } catch (trialErr) {
         console.warn("hasPartnerConsumedTrial:", trialErr?.message || trialErr);
@@ -60,7 +62,7 @@ export const buildPartnerSubscriptionHandler =
         new Date(sub.end_date) < new Date();
 
       if (trialEnded) {
-        db.query(
+        if (!sub.local_trial && process.env.READ_ONLY_DB !== "true") db.query(
           `UPDATE user_subscriptions SET status = 'expired', updated_at = NOW() WHERE id = ?`,
           [sub.id],
           () => {},
@@ -104,6 +106,7 @@ export const buildPartnerSubscriptionHandler =
       return res.json({
         success: true,
         active,
+        ...(sub.local_trial && { local_trial: true }),
         trial_used: trialUsed,
         plan: sub.duration,
         plan_id: sub.plan_id,

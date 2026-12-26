@@ -1,3 +1,6 @@
+import { writePartnerIdentity } from "../../projectPartner/services/identityWrite.js";
+import { partnerMobile } from "../../projectPartner/services/partnerIdentity.js";
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import moment from "moment-timezone";
 import bcrypt from "bcryptjs";
@@ -140,10 +143,10 @@ export const add = async (req, res) => {
       return res.status(400).json({ message: "Invalid Partner Adder ID" });
     }
 
+    const contact = partnerMobile(req.body.contact);
+    const email = String(req.body.email || "").trim().toLowerCase();
     const {
       fullname,
-      contact,
-      email,
       intrest,
       refrence,
       address,
@@ -166,7 +169,7 @@ export const add = async (req, res) => {
 
     /* ---------- CHECK EXISTING ---------- */
     const checkSql =
-      "SELECT id FROM projectpartner WHERE contact = ? OR email = ?";
+      "SELECT id FROM projectpartner WHERE contact = ? OR LOWER(TRIM(email)) = ?";
 
     db.query(checkSql, [contact, email], async (err, result) => {
       if (err) {
@@ -204,7 +207,8 @@ export const add = async (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
-      db.query(
+      writePartnerIdentity(
+        { email, contact },
         insertSql,
         [
           fullname,
@@ -233,6 +237,8 @@ export const add = async (req, res) => {
           currentdate,
         ],
         (insertErr, insertResult) => {
+          if (insertErr?.code === "ER_DUP_ENTRY")
+            return res.status(409).json({ message: "Email or mobile number already registered." });
           if (insertErr) {
             return res.status(500).json({
               message: "Database error during insert",
@@ -240,6 +246,7 @@ export const add = async (req, res) => {
             });
           }
 
+          void notifyPartnerRegistered("project", insertResult.insertId);
           res.status(201).json({
             message: "Project Partner added successfully",
             id: insertResult.insertId,
@@ -261,10 +268,10 @@ export const edit = async (req, res) => {
 
     const currentdate = moment().format("YYYY-MM-DD HH:mm:ss");
 
+    const contact = partnerMobile(req.body.contact);
+    const email = String(req.body.email || "").trim().toLowerCase();
     const {
       fullname,
-      contact,
-      email,
       intrest,
       address,
       state,
@@ -283,6 +290,15 @@ export const edit = async (req, res) => {
     if (!fullname || !contact || !email) {
       return res.status(400).json({ message: "All fields are required" });
     }
+
+    const conflict = await new Promise((resolve, reject) =>
+      db.query(
+        "SELECT id FROM projectpartner WHERE id <> ? AND (contact = ? OR LOWER(TRIM(email)) = ?) LIMIT 1",
+        [partnerid, contact, email],
+        (err, rows) => err ? reject(err) : resolve(rows.length > 0),
+      ),
+    );
+    if (conflict) return res.status(409).json({ message: "Email or mobile number already registered." });
 
     /* ---------- FETCH OLD IMAGES ---------- */
     const [old] = await new Promise((resolve, reject) => {
@@ -325,7 +341,8 @@ export const edit = async (req, res) => {
       WHERE id=?
     `;
 
-    db.query(
+    writePartnerIdentity(
+      { email, contact, id: partnerid },
       updateSql,
       [
         fullname,
@@ -351,6 +368,7 @@ export const edit = async (req, res) => {
         partnerid,
       ],
       (err) => {
+        if (err?.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email or mobile number already registered." });
         if (err) {
           return res
             .status(500)

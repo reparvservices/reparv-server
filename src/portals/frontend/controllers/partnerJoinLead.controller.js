@@ -1,7 +1,6 @@
+import { listingIdentity } from "../services/listingSignup.js";
 import moment from "moment-timezone";
 import bcrypt from "bcryptjs";
-import otpStore from "#utils/otpStore.js";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
 import { deliverOtpToPhone } from "../../shared/controllers/otpController.js";
 import {
   normalizeContact,
@@ -16,6 +15,21 @@ import {
   partnerEmailAlreadyRegistered,
   createPartnerAccountFromJoin,
 } from "../services/partnerJoinLead.service.js";
+
+const invalidListing = res => res.status(401).json({
+  message: "Reopen your latest listing link and choose the Google account matching your listing email. Links expire after 30 days or once used.",
+});
+
+export async function listingProfile(req, res) {
+  try {
+    const profile = await listingIdentity(req.body || {});
+    if (!profile) return invalidListing(res);
+    const { email, contact, firstName, lastName } = profile;
+    return res.json({ email, phone: contact, firstName, lastName });
+  } catch {
+    return res.status(503).json({ message: "Could not load your listing. Please retry." });
+  }
+}
 
 export const sendPartnerJoinLeadOtp = async (req, res) => {
   try {
@@ -49,21 +63,6 @@ export const sendPartnerJoinLeadOtp = async (req, res) => {
   } catch (err) {
     console.error("[sendPartnerJoinLeadOtp]", err?.response?.data || err.message || err);
 
-    try {
-      const contact = normalizeContact(req.body?.phone);
-      const record = contact ? otpStore.get(contact) : null;
-      if (record?.otp) {
-        await sendOtpSMS(contact, record.otp);
-        return res.json({
-          success: true,
-          message: "OTP sent via SMS",
-          channel: "sms",
-        });
-      }
-    } catch (smsErr) {
-      console.error("[sendPartnerJoinLeadOtp] SMS fallback failed:", smsErr.message);
-    }
-
     return res.status(500).json({
       success: false,
       message:
@@ -95,6 +94,13 @@ export const completePartnerJoinLead = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid OTP" });
     }
 
+    let identity = null;
+    if (req.body.listing != null || req.body.credential != null) {
+      identity = await listingIdentity(req.body);
+      if (!identity || identity.contact !== contact || identity.email !== email)
+        return invalidListing(res);
+    }
+
     if (await partnerContactAlreadyRegistered(contact)) {
       return res.status(409).json({
         success: false,
@@ -116,7 +122,8 @@ export const completePartnerJoinLead = async (req, res) => {
     const now = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
     await upsertPartnerJoinLead({ firstName, lastName, contact, now });
     const passwordHash = await bcrypt.hash(password, 10);
-    await createPartnerAccountFromJoin({
+    const { propertyId } = await createPartnerAccountFromJoin({
+      identity,
       firstName,
       lastName,
       contact,
@@ -140,11 +147,14 @@ export const completePartnerJoinLead = async (req, res) => {
     return res.status(200).json({
       success: true,
       accountCreated: true,
+      propertyId,
       message: "Your partner account is ready. Log in with your email and password.",
       whatsappSent,
       whatsappWarning,
     });
   } catch (err) {
+    if (err.code === "ER_DUP_ENTRY")
+      return res.status(409).json({ success: false, message: "Email or mobile number already registered." });
     console.error("[completePartnerJoinLead]", err);
     if (err?.code === "ER_NO_SUCH_TABLE") {
       return res.status(503).json({

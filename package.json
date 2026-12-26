@@ -14,6 +14,10 @@
     "start": "TZ=Asia/Kolkata node src/server.js",
     "dev": "TZ=Asia/Kolkata nodemon src/server.js",
     "import-meta-leads": "node src/portals/metalead/scripts/import-meta-leads-csv.js",
+    "whatsapp:flow": "node src/ai/scripts/whatsappFlow.js",
+    "whatsapp:inbox": "node src/ai/scripts/localInbox.js",
+    "whatsapp:local": "node src/ai/scripts/localWhatsApp.js",
+    "whatsapp:restore": "node src/ai/scripts/localWhatsApp.js --restore",
     "ai:index-doc": "node src/ai/scripts/index-knowledge.js"
   },
   "keywords": [],

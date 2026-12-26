@@ -1,6 +1,6 @@
 import moment from "moment-timezone";
 import db from "#db";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 function generateOtp() {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -20,7 +20,7 @@ export const sendOtp = async (req, res) => {
 
     const otp = generateOtp();
 
-    await sendOtpSMS(phone, otp);
+    await sendLoginCode(phone, otp);
 
     return res.json({
       otp: otp, // In production, do not send OTP back in response

@@ -1,5 +1,7 @@
 import dbPromise from "#db/promise";
 import { readProjectPartner } from "./verifyToken.js";
+import { isTrustedIOSAppRequest } from "./iosAppRequest.js";
+import { withLocalTrial } from "../../portals/subscription/utils/localTrials.js";
 import { isPartnerSubscriptionAccessActive } from "../../portals/subscription/utils/subscriptionAccess.js";
 import {
   requiredFeatureForApi,
@@ -79,7 +81,7 @@ async function activeSubscriptionRows(userId, role) {
      WHERE us.user_id = ? AND us.role = ?`,
     [userId, role],
   );
-  return rows.filter((row) => isPartnerSubscriptionAccessActive(row));
+  return withLocalTrial(rows, userId, role).filter(isPartnerSubscriptionAccessActive);
 }
 
 /**
@@ -127,6 +129,11 @@ export async function requireActivePartnerSubscription(req, res, next) {
 
     const partner = resolvePartner(req);
     if (!partner) {
+      return next();
+    }
+
+    // App Store build: free for iOS app users, no plan or feature checks
+    if (isTrustedIOSAppRequest(req)) {
       return next();
     }
 

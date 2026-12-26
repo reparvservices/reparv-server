@@ -5,6 +5,7 @@ import {
 } from "../utils/subscriptionAccess.js";
 import { hasPartnerConsumedTrial } from "../utils/partnerTrialConsumed.js";
 import { PLAN_TYPE_SELECT_SQL } from "../utils/planTypeSql.js";
+import { localTrialsEnabled, saveLocalTrial, withLocalTrial } from "../utils/localTrials.js";
 
 const VALID_ROLES = new Set(["sales", "territory", "project"]);
 
@@ -28,6 +29,34 @@ function addTrialDays(startDate, days) {
   return end;
 }
 
+async function insertTrial(conn, uid, roleNorm, pid, start, end) {
+  await conn.query(
+    `INSERT INTO user_subscriptions
+       (user_id, role, plan_id, payment_type, razorpay_subscription_id,
+        start_date, end_date, next_billing_date, status, discount_amount, final_amount,
+        created_at, updated_at)
+     VALUES (?, ?, ?, 'manual', NULL, ?, ?, NULL, 'active', 0, 0, NOW(), NOW())`,
+    [uid, roleNorm, pid, start, end],
+  );
+}
+
+// Only for a newly inserted partner in the same transaction as the listing claim.
+export async function activateNewListingPartnerTrial(conn, partnerId) {
+  const [[plan]] = await conn.query(
+    `SELECT id, duration FROM subscription_plans
+     WHERE role = 'project' AND status = 'Active' AND plan_type = 'trial'
+       AND price = 0 AND duration > 0
+     ORDER BY id ASC LIMIT 1 FOR SHARE`,
+  );
+  if (!plan) {
+    throw Object.assign(new Error("No active free project trial is configured"), {
+      code: "PROJECT_TRIAL_UNAVAILABLE",
+    });
+  }
+  const start = new Date();
+  await insertTrial(conn, partnerId, "project", plan.id, start, addTrialDays(start, plan.duration));
+}
+
 async function loadLatestSubscription(userId, role) {
   const [rows] = await dbPromise.query(
     `SELECT us.*, (${PLAN_TYPE_SELECT_SQL}) AS plan_type
@@ -36,7 +65,7 @@ async function loadLatestSubscription(userId, role) {
      WHERE us.user_id = ? AND us.role = ?`,
     [userId, role],
   );
-  return pickCurrentSubscription(rows);
+  return pickCurrentSubscription(withLocalTrial(rows, userId, role));
 }
 
 /**
@@ -104,15 +133,12 @@ export async function activatePartnerTrial({ userId, role, planId }) {
   const start = new Date();
   const end = addTrialDays(start, trialDays);
 
-  // Always insert a new row so trial history remains in user_subscriptions.
-  await dbPromise.query(
-    `INSERT INTO user_subscriptions
-       (user_id, role, plan_id, payment_type, razorpay_subscription_id,
-        start_date, end_date, next_billing_date, status, discount_amount, final_amount,
-        created_at, updated_at)
-     VALUES (?, ?, ?, 'manual', NULL, ?, ?, NULL, 'active', 0, 0, NOW(), NOW())`,
-    [uid, roleNorm, pid, start, end],
-  );
+  const local = localTrialsEnabled();
+  if (local) {
+    saveLocalTrial(uid, roleNorm, plan, start, end);
+  } else {
+    await insertTrial(dbPromise, uid, roleNorm, pid, start, end);
+  }
 
   const updated = await loadLatestSubscription(uid, roleNorm);
 
@@ -123,7 +149,9 @@ export async function activatePartnerTrial({ userId, role, planId }) {
 
   return {
     success: true,
-    message: `Free trial started. You have ${daysLeft} day${daysLeft === 1 ? "" : "s"} of full access.`,
+    ...(local && { local_trial: true }),
+    message: local ? "Trial activated on this development server only. Your live account is unchanged."
+      : `Free trial started. You have ${daysLeft} day${daysLeft === 1 ? "" : "s"} of full access.`,
     trial_days: trialDays,
     plan_name: plan.plan_name,
     end_date: end,

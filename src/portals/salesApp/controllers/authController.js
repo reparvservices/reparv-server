@@ -1,6 +1,7 @@
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import moment from "moment";
 import db from "#db";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 import { uploadToS3 } from "#utils/imageUpload.js";
 
 // 🔥 Generate OTP
@@ -143,6 +144,7 @@ export const add = async (req, res) => {
             });
           }
 
+          void notifyPartnerRegistered("sales", result.insertId);
           return res.status(201).json({
             message: "Sales Partner added successfully",
             partnerId: result.insertId,
@@ -203,14 +205,14 @@ export const sendsalespersonsOtp = async (req, res) => {
       }
 
       try {
-        // 🔥 SEND OTP SMS
-        const smsResponse = await sendOtpSMS(mobile, otp);
+        // 🔥 SEND OTP
+        const delivery = await sendLoginCode(mobile, otp);
 
-        if (!smsResponse.success) {
+        if (!delivery.success) {
           return res.status(500).json({
             success: false,
-            message: "OTP generated but SMS failed",
-            error: smsResponse.error,
+            message: "OTP delivery failed",
+            error: delivery.error,
           });
         }
 
@@ -236,7 +238,6 @@ export const sendsalespersonsOtp = async (req, res) => {
 
 export const verifysalespersonsOtp = (req, res) => {
   const { mobile, otp } = req.body;
-  console.log(mobile, "dd", otp);
 
   if (!mobile || !otp) {
     return res.status(400).json({

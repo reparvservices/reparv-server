@@ -1,3 +1,4 @@
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import db from "#db";
 import moment from "moment-timezone";
 import { deleteFromS3, uploadToS3 } from "#utils/imageUpload.js";
@@ -252,6 +253,7 @@ export const add = (req, res) => {
                 });
               }
 
+              void notifyPartnerRegistered("sales", insertResult.insertId);
               return res.status(201).json({
                 message: "Sales Person added successfully",
                 Id: insertResult.insertId,

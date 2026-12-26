@@ -1,12 +1,6 @@
 import db from "#db";
 import crypto from "crypto";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
-
-// ── Helper: send OTP via MSG91 or console fallback ───────────────────────────
-const sendOtp = async (mobile, otp) => {
-  // Replace with your MSG91 call if needed
-  console.log(`[OTP] Send ${otp} to ${mobile}`);
-};
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /profile/:id  →  get user profile
@@ -129,7 +123,6 @@ export const requestMobileChangeOtp = async (req, res) => {
       const otp = String(Math.floor(100000 + Math.random() * 900000));
       const expiry = new Date(Date.now() + 10 * 60 * 1000);
 
-      console.log("Generated OTP:", otp);
       console.log("OTP Expiry:", expiry);
 
       // Store OTP
@@ -148,7 +141,7 @@ export const requestMobileChangeOtp = async (req, res) => {
 
           try {
             console.log("📩 Sending OTP SMS...");
-            await sendOtpSMS(newMobile, otp);
+            await sendLoginCode(newMobile, otp);
             console.log(" OTP SMS sent successfully");
           } catch (smsError) {
             console.error(" SMS sending failed:", smsError);

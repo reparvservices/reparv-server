@@ -1,4 +1,5 @@
 import db from "#db";
+import { partnerLookup, identityConflict } from "../../projectPartner/services/partnerIdentity.js";
 import moment from "moment-timezone";
 import nodemailer from "nodemailer";
 import bcrypt from "bcryptjs";
@@ -76,17 +77,17 @@ export const resetPassword = async (req, res) => {
 
 //Reset Password
 export const sendOtp = async (req, res) => {
-  const email = req.params.id;
-  console.log("ee", email);
+  const email = req.params.id.trim().toLowerCase();
 
   // Check if email exists in salespersons
-  const query = "SELECT * FROM projectpartner WHERE email = ?";
+  const query = `${partnerLookup} WHERE LOWER(TRIM(p.email)) = ? LIMIT 2`;
   db.query(query, [email], async (err, results) => {
     if (err) {
       console.error("DB Error:", err);
       return res.status(500).json({ message: "Database error" });
     }
 
+    if (results.length > 1 || results[0]?.shared_identity) return res.status(409).json({ message: identityConflict });
     if (results.length === 0) {
       // Email not found
       console.log("email");

@@ -145,7 +145,7 @@ export const v2EditProfile = async (req, res) => {
 
   // 👉 Fetch existing data
   db.query(
-    "SELECT userimage, coverImage FROM projectpartner WHERE id = ?",
+    "SELECT userimage, coverImage FROM territorypartner WHERE id = ?",
     [userId],
     async (err, result) => {
       if (err) {
@@ -224,13 +224,13 @@ export const v2EditProfile = async (req, res) => {
       };
 
       const updateSql = `
-        UPDATE projectpartner SET
+        UPDATE territorypartner SET
           fullname = ?,
           username = ?,
           contact = ?,
           email = ?,
           companyName = ?,
-          role = ?,
+          displayRole = ?,
           location = ?,
           bio = ?,
           website = ?,

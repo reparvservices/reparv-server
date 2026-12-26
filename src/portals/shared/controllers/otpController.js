@@ -1,7 +1,6 @@
 import jwt from "jsonwebtoken";
 import otpStore from "#utils/otpStore.js";
-import { sendOtpSMS } from "#utils/sendOtpSMS.js";
-import { sendAuthOtpTemplate } from "#utils/whatsappAdminChat.js";
+import { sendLoginCode } from "#utils/otpDelivery.js";
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes — matches WhatsApp auth template validity
 const MAX_VERIFY_ATTEMPTS = 5; // then the code is discarded (stops guessing)
@@ -22,14 +21,6 @@ export function isPhoneVerificationValid(token, phone) {
   }
 }
 
-function shouldUseWhatsAppOtp() {
-  if (process.env.OTP_VIA_WHATSAPP === "0") return false;
-  if (process.env.OTP_VIA_WHATSAPP === "1") return true;
-  return Boolean(
-    process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN,
-  );
-}
-
 export async function deliverOtpToPhone(phone) {
   const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -38,13 +29,7 @@ export async function deliverOtpToPhone(phone) {
     expiresAt: Date.now() + OTP_TTL_MS,
   });
 
-  if (shouldUseWhatsAppOtp()) {
-    await sendAuthOtpTemplate({ toDigits: phone, otp });
-    return { channel: "whatsapp", message: "OTP sent to your WhatsApp" };
-  }
-
-  await sendOtpSMS(phone, otp);
-  return { channel: "sms", message: "OTP sent successfully" };
+  return sendLoginCode(phone, otp);
 }
 
 export const sendOtp = async (req, res) => {
@@ -63,23 +48,6 @@ export const sendOtp = async (req, res) => {
     });
   } catch (err) {
     console.error("Send OTP Error:", err?.response?.data || err.message || err);
-
-    if (shouldUseWhatsAppOtp()) {
-      try {
-        const { phone } = req.body;
-        const record = otpStore.get(phone);
-        if (record?.otp) {
-          await sendOtpSMS(phone, record.otp);
-          return res.json({
-            success: true,
-            message: "OTP sent via SMS",
-            channel: "sms",
-          });
-        }
-      } catch (smsErr) {
-        console.error("Send OTP SMS fallback failed:", smsErr.message);
-      }
-    }
 
     return res.status(500).json({
       message: err?.response?.data?.error?.message || err.message || "Failed to send OTP",

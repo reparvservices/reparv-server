@@ -1,3 +1,5 @@
+import { writePartnerIdentity } from "../services/identityWrite.js";
+import { partnerMobile } from "../services/partnerIdentity.js";
 import db from "#db";
 import moment from "moment-timezone";
 import bcrypt from "bcryptjs";
@@ -36,8 +38,10 @@ export const editProfile = async (req, res) => {
   }
 
   const currentdate = moment().format("YYYY-MM-DD HH:mm:ss");
-  const { fullname, username, contact, email } = req.body;
+  const { fullname, username } = req.body;
 
+  const contact = partnerMobile(req.body.contact);
+  const email = String(req.body.email || "").trim().toLowerCase();
   if (!fullname || !username || !contact || !email) {
     return res.status(400).json({ message: "All fields are required" });
   }
@@ -98,7 +102,8 @@ export const editProfile = async (req, res) => {
         userId,
       ];
 
-      db.query(updateSql, updateValues, (updateErr) => {
+      writePartnerIdentity({ email, contact, id: userId }, updateSql, updateValues, (updateErr) => {
+        if (updateErr?.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email or mobile number already registered." });
         if (updateErr) {
           console.error("Error updating profile:", updateErr);
           return res.status(500).json({
@@ -127,8 +132,6 @@ export const v2EditProfile = async (req, res) => {
   const {
     fullname,
     username,
-    contact,
-    email,
     companyName,
     role,
     location,
@@ -149,6 +152,8 @@ export const v2EditProfile = async (req, res) => {
     pref_autoPublish,
   } = req.body;
 
+  const contact = partnerMobile(req.body.contact);
+  const email = String(req.body.email || "").trim().toLowerCase();
   if (!fullname || !username || !contact || !email) {
     return res.status(400).json({ message: "Required fields missing" });
   }
@@ -288,7 +293,8 @@ export const v2EditProfile = async (req, res) => {
         userId,
       ];
 
-      db.query(updateSql, values, (updateErr) => {
+      writePartnerIdentity({ email, contact, id: userId }, updateSql, values, (updateErr) => {
+        if (updateErr?.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email or mobile number already registered." });
         if (updateErr) {
           console.error("Update error:", updateErr);
           return res.status(500).json({
@@ -361,7 +367,8 @@ export const changePassword = async (req, res) => {
           "UPDATE projectpartner SET password = ? WHERE id = ?",
           [hashedPassword, userId],
           (updateErr) => {
-            if (updateErr) {
+            if (updateErr?.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email or mobile number already registered." });
+        if (updateErr) {
               console.error("Error updating password:", updateErr);
               return res.status(500).json({
                 message: "Database error during update",
@@ -419,7 +426,7 @@ export const updateProfileDetails = (req, res) => {
   }
 
   db.query(
-    "SELECT id FROM projectpartner WHERE email = ? AND id <> ? LIMIT 1",
+    "SELECT id FROM projectpartner WHERE LOWER(TRIM(email)) = ? AND id <> ? LIMIT 1",
     [email, userId],
     (dupErr, dup) => {
       if (dupErr) {
@@ -430,12 +437,14 @@ export const updateProfileDetails = (req, res) => {
         return res.status(409).json({ message: "This email is already used by another partner" });
       }
 
-      db.query(
+      writePartnerIdentity(
+        { email, id: userId },
         `UPDATE projectpartner
          SET email = ?, state = ?, city = ?, intrest = ?, refrence = ?, updated_at = ?
          WHERE id = ?`,
         [email, state, city, intrest, refrence || null, moment().format("YYYY-MM-DD HH:mm:ss"), userId],
         (err) => {
+          if (err?.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "This email is already used by another partner" });
           if (err) {
             console.error("updateProfileDetails:", err);
             return res.status(500).json({ message: "Database error" });

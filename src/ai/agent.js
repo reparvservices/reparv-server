@@ -48,7 +48,7 @@ const MAX_VOICE_TOOL_ROUNDS = 5;
 
 let openaiClient;
 
-function getOpenAI() {
+export function getOpenAI() {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY is not configured");
   }

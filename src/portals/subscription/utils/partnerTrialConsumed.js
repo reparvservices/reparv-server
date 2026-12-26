@@ -1,5 +1,6 @@
 import dbPromise from "#db/promise";
 import { PLAN_TYPE_SELECT_SQL } from "./planTypeSql.js";
+import { readLocalTrial } from "./localTrials.js";
 
 /**
  * Whether this partner has ever had a trial row in user_subscriptions.
@@ -9,6 +10,7 @@ export async function hasPartnerConsumedTrial(userId, role) {
   const uid = Number.parseInt(userId, 10);
   const roleNorm = String(role || "").toLowerCase();
   if (!uid || !roleNorm) return false;
+  if (readLocalTrial(uid, roleNorm)) return true;
 
   const [rows] = await dbPromise.query(
     `SELECT us.id

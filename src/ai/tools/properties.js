@@ -76,7 +76,7 @@ function toAbsoluteImageUrl(path) {
   return normalized;
 }
 
-function resolveImageUrl(...sources) {
+export function resolveImageUrl(...sources) {
   for (const raw of sources) {
     for (const path of extractImagePaths(raw)) {
       const url = toAbsoluteImageUrl(path);
@@ -86,7 +86,7 @@ function resolveImageUrl(...sources) {
   return null;
 }
 
-function buildPropertyUrl(seoSlug) {
+export function buildPropertyUrl(seoSlug) {
   if (!seoSlug) return null;
   return `${PROPERTY_BASE_URL.replace(/\/$/, "")}/property-info/${seoSlug}`;
 }
@@ -112,7 +112,7 @@ function categoryPatterns(raw) {
 const wantsRental = (raw) => /rent|rental|kiraya|kiraye|lease/i.test(String(raw || ""));
 const wantsResale = (raw) => /resale|old|purana|second/i.test(String(raw || ""));
 
-async function runPropertySearch(filters = {}) {
+export async function runPropertySearch(filters = {}) {
   const {
     city,
     area,

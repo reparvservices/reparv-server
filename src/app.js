@@ -95,9 +95,9 @@ app.use(
 app.use(express.json({ limit: bodyLimit }));
 
 app.use("/webhooks/whatsapp-chat", whatsappChatWebhookRoutes);
-if (!(process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET)) {
+if (!(process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || process.env.APP_SECRET)) {
   console.warn(
-    "[webhooks/whatsapp-chat] WHATSAPP_APP_SECRET is not set — incoming webhook signatures are not verified.",
+    "[webhooks/whatsapp-chat] WHATSAPP_APP_SECRET is not set — incoming webhooks will be rejected.",
   );
 }
 if (!resolveWhatsappWebhookVerifyToken()) {

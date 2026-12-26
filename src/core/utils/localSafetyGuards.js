@@ -17,6 +17,7 @@
  * (Cron jobs and schema migrations are switched off in src/server.js and the
  * schema helpers, using DISABLE_CRON and SKIP_SCHEMA_MIGRATIONS.)
  */
+import { partnerListingMail } from "./partnerListingMail.js";
 import { EventEmitter } from "events";
 import https from "https";
 import path from "path";
@@ -101,11 +102,21 @@ function matchesHost(host, list) {
 /** Opt-in: let the login OTP text message through while everything else stays blocked. */
 const OTP_SMS_HOST = "2factor.in";
 
-export function outboundDecision(host, method) {
+export function outboundDecision(host, method, requestPath = "") {
   if (!host) return null;
   const sheetSyncHost = hostOf(process.env.API_URL || "");
   if (sheetSyncHost && host === sheetSyncHost) return "sheet-sync";
   if (flag("ALLOW_OTP_SMS") && host === OTP_SMS_HOST) return null;
+  if (flag("ALLOW_WHATSAPP_CLOUD") && host === "graph.facebook.com" &&
+      method === "GET" && /^\/v\d+\.\d+\/\d+$/.test(requestPath)) return null;
+  const sender = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const version = process.env.WHATSAPP_API_VERSION || "v21.0";
+  if (
+    flag("ALLOW_WHATSAPP_CLOUD") &&
+    host === "graph.facebook.com" && method === "POST" &&
+    /^\d+$/.test(sender) && /^v\d+\.\d+$/.test(version) &&
+    [ `/${version}/${sender}/messages`, `/${version}/${sender}/media` ].includes(requestPath)
+  ) return null;
   // Explicit opt-in to use Razorpay with LIVE keys from this machine: real payments and refunds.
   // Only Razorpay is opened; WhatsApp, SMS, email and push stay blocked.
   if (flag("ALLOW_RAZORPAY_LIVE") && host === "api.razorpay.com") return null;
@@ -168,7 +179,8 @@ function axiosGuard(config) {
     /* relative URL without a base: leave as-is */
   }
   const verb = (config.method || "get").toUpperCase();
-  const blocked = outboundDecision(hostOf(full), verb);
+  const host = hostOf(full);
+  const blocked = outboundDecision(host, verb, host ? new URL(full).pathname : "");
   if (!blocked) return config;
   const message = `DISABLE_OUTBOUND is on: blocked ${verb} to ${blocked}`;
   log(message);
@@ -205,7 +217,11 @@ if (DISABLE_OUTBOUND) {
     const original = https[method];
     https[method] = function guardedHttps(...args) {
       const { host, method: verb } = requestTarget(args);
-      const blocked = outboundDecision(host, verb);
+      const first = args[0];
+      const requestPath = typeof first === "string" || first instanceof URL
+        ? args[1]?.path ?? new URL(first).pathname
+        : first?.path;
+      const blocked = outboundDecision(host, verb, requestPath);
       if (blocked) {
         const err = new Error(`DISABLE_OUTBOUND is on: blocked ${verb} to ${blocked}`);
         err.code = "OUTBOUND_BLOCKED";
@@ -225,11 +241,19 @@ if (DISABLE_OUTBOUND) {
       log(err.message);
       throw err;
     };
-    transporter.sendMail = block;
+    if (flag("ALLOW_WHATSAPP_PARTNER_EMAIL") && args[0]?.[partnerListingMail] === true) {
+      const send = transporter.sendMail.bind(transporter);
+      transporter.sendMail = (mail) => {
+        if (mail.subject !== "Your Reparv property draft" || mail.cc || mail.bcc ||
+            !/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(mail.to)) return block();
+        return send(mail);
+      };
+    } else transporter.sendMail = block;
     transporter.verify = block;
     return transporter;
   };
-  log("DISABLE_OUTBOUND on: email, SMS, WhatsApp, push and Razorpay writes are blocked.");
+  log("DISABLE_OUTBOUND on: outbound services blocked unless explicitly enabled.");
+  if (flag("ALLOW_WHATSAPP_CLOUD")) log("WhatsApp Cloud sends enabled for the configured sender.");
   if (flag("ALLOW_RAZORPAY_LIVE")) {
     log("WARNING: ALLOW_RAZORPAY_LIVE is on. Razorpay calls are allowed, so real payments and refunds will move REAL money if the keys are live.");
   }

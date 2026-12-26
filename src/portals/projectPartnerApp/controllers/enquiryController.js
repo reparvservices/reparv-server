@@ -1,7 +1,7 @@
 import db from "#db";
 import moment from "moment-timezone";
 import { readProjectPartner } from "../../../core/middleware/verifyToken.js";
-import { sendKinexWhatsapp } from "../../../core/utils/kinexWhatsapp.js";
+import { notifyEnquiryAssignment } from "#utils/whatsappAdminChat.js";
 
 export const getAll = (req, res) => {
   try {
@@ -213,23 +213,7 @@ export const assignEnquiry = async (req, res) => {
               .json({ message: "Database error", error: err });
           }
 
-          // WhatsApp message logic
-          const msg = `🌟 *REPARV* - New Enquiry Alert 🌟
-
-        Hello ${salesperson},
-
-        You have been assigned a new enquiry.
-
-        Please check the details and take quick action.
-
-        📱 Open the *REPARV Sales Partner App* or
-        🖥️ Visit: https://sales.reparv.in/
-
-        Thank you,
-        Team REPARV`;
-
-          // Alert never blocks the assignment (key: KINEX_WAPI_KEY in .env)
-          await sendKinexWhatsapp(salespersoncontact, msg);
+          await notifyEnquiryAssignment(salespersoncontact, salesperson);
 
           return res.status(200).json({
             message: `Enquiry assigned successfully to ${salesperson}`,

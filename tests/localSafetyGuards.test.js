@@ -28,6 +28,19 @@ test("ALLOW_OTP_SMS=true lets only the OTP SMS host through", () => {
   });
 });
 
+test("WhatsApp opt-in allows only the configured Cloud API sender and messages endpoint", () => {
+  const host = "graph.facebook.com";
+  const path = "/v21.0/123/messages";
+  withEnv({ ALLOW_WHATSAPP_CLOUD: "true", WHATSAPP_PHONE_NUMBER_ID: "123", WHATSAPP_API_VERSION: "v21.0" }, () => {
+    assert.equal(outboundDecision(host, "POST", path), null);
+    assert.ok(outboundDecision(host, "GET", path));
+    assert.ok(outboundDecision(host, "POST", "/v21.0/456/messages"));
+    assert.ok(outboundDecision(host, "POST", "/v21.0/123/feed"));
+    assert.ok(outboundDecision("kinextechnologies.in", "POST", path));
+    withEnv({ ALLOW_WHATSAPP_CLOUD: "" }, () => assert.ok(outboundDecision(host, "POST", path)));
+  });
+});
+
 test("the flag only matches the exact value true", () => {
   withEnv({ ALLOW_OTP_SMS: "1" }, () => assert.ok(outboundDecision("2factor.in", "POST")));
 });

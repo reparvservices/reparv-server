@@ -1,3 +1,7 @@
+import { withPartnerIdentity } from "../../projectPartner/services/identityWrite.js";
+import { activateNewListingPartnerTrial } from "../../subscription/services/subscriptionTrial.service.js";
+import { attachSignupDrafts, claimListing } from "../../../ai/whatsappDrafts.js";
+import { notifyPartnerRegistered } from "#utils/whatsappAdminChat.js";
 import crypto from "crypto";
 import dbPromise from "#db/promise";
 import otpStore from "#utils/otpStore.js";
@@ -15,12 +19,7 @@ export function getPartnerAppUrls() {
   };
 }
 
-export function normalizeContact(phone) {
-  const d = String(phone || "").replace(/\D/g, "");
-  if (d.length === 10 && /^[6-9]/.test(d)) return d;
-  if (d.length === 12 && d.startsWith("91")) return d.slice(2);
-  return null;
-}
+export { partnerMobile as normalizeContact } from "../../projectPartner/services/partnerIdentity.js";
 
 export function verifyOtpFromStore(phone, otp) {
   const record = otpStore.get(phone);
@@ -40,10 +39,10 @@ function createJoinToken() {
   return crypto.randomBytes(16).toString("hex");
 }
 
-export async function partnerContactAlreadyRegistered(contact) {
+export async function partnerContactAlreadyRegistered(contact, exceptId = null) {
   const [rows] = await dbPromise.query(
-    "SELECT id FROM projectpartner WHERE contact = ? LIMIT 1",
-    [contact],
+    "SELECT id FROM projectpartner WHERE TRIM(contact) = ? AND NOT (id <=> ?) LIMIT 1",
+    [contact, exceptId],
   );
   return rows.length > 0;
 }
@@ -210,7 +209,7 @@ export function validateJoinCredentials(email, password) {
 
 export async function partnerEmailAlreadyRegistered(email) {
   const [rows] = await dbPromise.query(
-    "SELECT id FROM projectpartner WHERE email = ? OR username = ? LIMIT 1",
+    "SELECT id FROM projectpartner WHERE LOWER(TRIM(email)) = ? OR username = ? LIMIT 1",
     [email, email],
   );
   return rows.length > 0;
@@ -233,6 +232,8 @@ async function uniqueReferralCode() {
  * the same way admin "Add partner" does, and mark the join lead as registered.
  */
 export async function createPartnerAccountFromJoin({
+  identity,
+  googleSub,
   firstName,
   lastName,
   contact,
@@ -243,28 +244,42 @@ export async function createPartnerAccountFromJoin({
   const referral = await uniqueReferralCode();
   const fullname = `${firstName} ${lastName}`.trim().slice(0, 50);
 
-  const [result] = await dbPromise.query(
-    `INSERT INTO projectpartner
-       (fullname, contact, email, referral, password, loginstatus, status, updated_at, created_at)
-     VALUES (?, ?, ?, ?, ?, 'Active', 'Active', ?, ?)`,
-    [fullname, contact, email, referral, passwordHash, now, now],
-  );
-  const partnerId = result.insertId;
-
-  await dbPromise.query(
-    `INSERT INTO partnerFollowup (partnerId, role, followUp, followUpText, created_at, updated_at)
-     VALUES (?, 'Project Partner', 'New', 'Signed up via Join as Partner', ?, ?)`,
-    [partnerId, now, now],
-  );
-
-  try {
-    await dbPromise.query(
-      `UPDATE partner_join_leads SET status = 'registered', updated_at = ? WHERE contact = ?`,
-      [now, contact],
+  const { partnerId, propertyId } = await withPartnerIdentity({ email, contact }, async (conn) => {
+    let propertyId;
+    const [result] = await conn.query(
+      `INSERT INTO projectpartner
+         (fullname, contact, email, referral, password, loginstatus, status, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 'Active', 'Active', ?, ?)`,
+      [fullname, contact, email, referral, passwordHash, now, now],
     );
-  } catch (err) {
-    if (err?.code !== "ER_NO_SUCH_TABLE") throw err;
-  }
+    const partnerId = result.insertId;
+    if (googleSub) {
+      await conn.query("INSERT INTO projectpartner_google (google_sub,partner_id) VALUES (?,?)", [googleSub, partnerId]);
+    }
 
-  return partnerId;
+    await conn.query(
+      `INSERT INTO partnerFollowup (partnerId, role, followUp, followUpText, created_at, updated_at)
+       VALUES (?, 'Project Partner', 'New', 'Signed up via Join as Partner', ?, ?)`,
+      [partnerId, now, now],
+    );
+
+    try {
+      await conn.query(
+        `UPDATE partner_join_leads SET status = 'registered', updated_at = ? WHERE contact = ?`,
+        [now, contact],
+      );
+    } catch (err) {
+      if (err?.code !== "ER_NO_SUCH_TABLE") throw err;
+    }
+
+    if (identity) {
+      propertyId = await claimListing(conn, partnerId, contact, identity);
+      await activateNewListingPartnerTrial(conn, partnerId);
+    }
+    return { partnerId, propertyId };
+  });
+
+  try {await attachSignupDrafts(contact,partnerId)} catch(err){console.error("WhatsApp draft linking failed",err.code)}
+  void notifyPartnerRegistered("project", partnerId);
+  return { partnerId, propertyId };
 }

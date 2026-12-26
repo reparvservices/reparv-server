@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS whatsapp_listing_requests (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  phone VARCHAR(24) NOT NULL,
+  confirmation_chat_id BIGINT NOT NULL UNIQUE,
+  details JSON NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX by_sender (phone,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

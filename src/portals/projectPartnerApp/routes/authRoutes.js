@@ -1,3 +1,4 @@
+import { partnerMobile } from "../../projectPartner/services/partnerIdentity.js";
 import express from "express";
 import {
   add,
@@ -38,8 +39,7 @@ router.post("/verify-otp", verifyProjectPartnerOtp);
 router.put("/update-onesignal/:id", updateOneSignalId);
 // routes/auth.js (or wherever your partner routes are)
 router.get("/check-mobile", (req, res) => {
-  const { mobile } = req.query;
-  console.log("Checking mobile:", mobile);
+  const mobile = partnerMobile(req.query.mobile);
   if (!mobile) {
     return res.status(400).json({ exists: false, message: "Mobile required" });
   }
@@ -82,14 +82,14 @@ router.get("/check-username", (req, res) => {
 });
 
 router.get("/check-email", (req, res) => {
-  const { email } = req.query;
+  const email = String(req.query.email || "").trim().toLowerCase();
 
   if (!email) {
     return res.status(400).json({ exists: false, message: "Email required" });
   }
 
   db.query(
-    "SELECT id FROM projectpartner WHERE email = ? LIMIT 1",
+    "SELECT id FROM projectpartner WHERE LOWER(TRIM(email)) = ? LIMIT 1",
     [email],
     (err, rows) => {
       if (err) {
