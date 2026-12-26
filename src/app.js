@@ -31,6 +31,8 @@ function escapeHtml(value) {
 }
 
 const app = express();
+// One proxy hop (nginx) terminates HTTPS; needed for secure cookies and real client IPs.
+app.set("trust proxy", 1);
 
 /** Gzip/deflate JSON/HTML responses (skip small payloads). Override: DISABLE_COMPRESSION=1 */
 if (process.env.DISABLE_COMPRESSION !== "1") {
